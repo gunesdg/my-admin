@@ -1,0 +1,9 @@
+# Veritabanı (içindeki veriler GitHub'a gitmesin)
+/database/*.sqlite
+
+# PhpStorm ayarları
+/.idea/
+
+# İşletim sistemi dosyaları
+.DS_Store
+Thumbs.db
