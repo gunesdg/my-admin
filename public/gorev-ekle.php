@@ -1,40 +1,76 @@
 <?php
-ini_set('display_errors', 1);
-error_reporting(E_ALL);
+require __DIR__ . '/../app/auth.php';
+$k     = giris_zorunlu();
+$admin = ($k['rol'] === 'admin');
 
-require __DIR__ . '/../app/db.php';
+// Yönetici, görev atayabileceği aktif kullanıcıların listesini görür
+$atanabilirler = [];
+if ($admin) {
+    $atanabilirler = $db->query(
+            "SELECT id, ad, soyad, email FROM users WHERE aktif = 1 ORDER BY ad, soyad"
+    )->fetchAll();
+}
+$atanabilirIdler = array_map('intval', array_column($atanabilirler, 'id'));
 
-$hatalar = [];
-$baslik = '';
-$oncelik = 'orta';
+$hatalar  = [];
+$baslik   = '';
+$oncelik  = 'orta';
 $sonTarih = '';
+$atananId = (int)$k['id'];
+
+// Adres çubuğundan ön seçim: /gorev-ekle.php?kullanici=3 (yalnızca yönetici)
+if ($admin) {
+    $istenen = (int)get_metin('kullanici');
+    if (in_array($istenen, $atanabilirIdler, true)) {
+        $atananId = $istenen;
+    }
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $baslik   = trim($_POST['baslik'] ?? '');
-    $oncelik  = $_POST['oncelik'] ?? 'orta';
-    $sonTarih = $_POST['son_tarih'] ?? '';
+    $baslik   = post_metin('baslik');
+    $oncelik  = post_metin('oncelik');
+    $sonTarih = post_metin('son_tarih');
+
+    if (!csrf_kontrol()) {
+        $hatalar[] = 'Oturum süresi doldu, sayfayı yenileyip tekrar dene.';
+    }
+
+    // Normal kullanıcıdan gelen user_id yok sayılır: sadece kendine görev ekleyebilir
+    if ($admin) {
+        $atananId = (int)post_metin('user_id');
+        if (!in_array($atananId, $atanabilirIdler, true)) {
+            $hatalar[] = 'Görevin atanacağı aktif bir kullanıcı seç.';
+        }
+    } else {
+        $atananId = (int)$k['id'];
+    }
 
     if ($baslik === '') {
         $hatalar[] = 'Görev başlığı boş olamaz.';
-    } elseif (mb_strlen($baslik) > 150) {
+    } elseif (metin_uzunluk($baslik) > 150) {
         $hatalar[] = 'Görev başlığı en fazla 150 karakter olabilir.';
     }
-
-    if (!in_array($oncelik, ['yuksek', 'orta', 'dusuk'], true)) {
+    if (!isset(ONCELIKLER[$oncelik])) {
         $hatalar[] = 'Geçersiz öncelik seçildi.';
     }
-
-    if ($sonTarih !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $sonTarih)) {
+    if ($sonTarih !== '' && !tarih_gecerli($sonTarih)) {
         $hatalar[] = 'Son tarih geçerli bir tarih olmalı.';
     }
 
     if (!$hatalar) {
         $stmt = $db->prepare(
-            "INSERT INTO gorevler (baslik, oncelik, son_tarih) VALUES (?, ?, ?)"
+                "INSERT INTO gorevler (user_id, baslik, durum, oncelik, son_tarih)
+             VALUES (?, ?, 'yapilacak', ?, ?)"
         );
-        $stmt->execute([$baslik, $oncelik, $sonTarih !== '' ? $sonTarih : null]);
+        $stmt->execute([$atananId, $baslik, $oncelik, $sonTarih !== '' ? $sonTarih : null]);
 
-        header('Location: /gorev-ekle.php?basarili=1');
+        if ($admin && $atananId !== (int)$k['id']) {
+            flash('success', 'Görev kullanıcıya atandı.');
+            header('Location: /admin/kullanici-gorevler.php?id=' . $atananId);
+        } else {
+            flash('success', 'Görev eklendi.');
+            header('Location: /gorevler.php');
+        }
         exit;
     }
 }
@@ -45,16 +81,12 @@ require __DIR__ . '/../views/layout/sidebar.php';
 ?>
     <div class="content-wrapper">
         <section class="content-header">
-            <h1>Yeni Görev <small>Görev ekle</small></h1>
+            <h1>Yeni Görev <small><?= $admin ? 'Görev ekle / ata' : 'Görev ekle' ?></small></h1>
         </section>
 
         <section class="content">
             <div class="row">
                 <div class="col-md-6">
-
-                    <?php if (isset($_GET['basarili'])): ?>
-                        <div class="alert alert-success">Görev eklendi.</div>
-                    <?php endif; ?>
 
                     <?php if ($hatalar): ?>
                         <div class="alert alert-danger">
@@ -70,7 +102,24 @@ require __DIR__ . '/../views/layout/sidebar.php';
                         </div>
 
                         <form method="post" action="/gorev-ekle.php">
+                            <?= csrf_field() ?>
                             <div class="box-body">
+
+                                <?php if ($admin): ?>
+                                    <div class="form-group">
+                                        <label for="user_id">Görev kime atanacak?</label>
+                                        <select class="form-control" id="user_id" name="user_id">
+                                            <?php foreach ($atanabilirler as $u): ?>
+                                                <option value="<?= (int)$u['id'] ?>"
+                                                        <?= (int)$u['id'] === $atananId ? 'selected' : '' ?>>
+                                                    <?= htmlspecialchars( ' ' . $u['email'] . '') ?>
+
+                                                </option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                <?php endif; ?>
+
                                 <div class="form-group">
                                     <label for="baslik">Başlık</label>
                                     <input type="text" class="form-control" id="baslik" name="baslik"
@@ -81,9 +130,9 @@ require __DIR__ . '/../views/layout/sidebar.php';
                                 <div class="form-group">
                                     <label for="oncelik">Öncelik</label>
                                     <select class="form-control" id="oncelik" name="oncelik">
-                                        <option value="yuksek" <?= $oncelik === 'yuksek' ? 'selected' : '' ?>>Yüksek</option>
-                                        <option value="orta"   <?= $oncelik === 'orta'   ? 'selected' : '' ?>>Orta</option>
-                                        <option value="dusuk"  <?= $oncelik === 'dusuk'  ? 'selected' : '' ?>>Düşük</option>
+                                        <?php foreach (ONCELIKLER as $anahtar => $o): ?>
+                                            <option value="<?= $anahtar ?>" <?= $oncelik === $anahtar ? 'selected' : '' ?>><?= $o[0] ?></option>
+                                        <?php endforeach; ?>
                                     </select>
                                 </div>
 
@@ -96,6 +145,7 @@ require __DIR__ . '/../views/layout/sidebar.php';
 
                             <div class="box-footer">
                                 <button type="submit" class="btn btn-primary">Kaydet</button>
+                                <a href="/gorevler.php" class="btn btn-default">Vazgeç</a>
                             </div>
                         </form>
                     </div>

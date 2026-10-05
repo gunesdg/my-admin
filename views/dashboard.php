@@ -1,15 +1,21 @@
 <?php
-$toplam     = $db->query("SELECT COUNT(*) FROM gorevler")->fetchColumn();
-$bekleyen   = $db->query("SELECT COUNT(*) FROM gorevler WHERE durum = 'bekliyor'")->fetchColumn();
-$tamamlanan = $db->query("SELECT COUNT(*) FROM gorevler WHERE durum = 'tamamlandi'")->fetchColumn();
-$geciken    = $db->query("SELECT COUNT(*) FROM gorevler WHERE durum = 'bekliyor' AND son_tarih < date('now')")->fetchColumn();
+$uid   = (int)kullanici()['id'];
+$bugun = bugun();
 
-$sonGorevler = $db->query("SELECT * FROM gorevler ORDER BY id DESC LIMIT 7")->fetchAll();
+$say = function (string $kosul = '', array $param = []) use ($db, $uid): int {
+    $s = $db->prepare("SELECT COUNT(*) FROM gorevler WHERE user_id = ? " . $kosul);
+    $s->execute(array_merge([$uid], $param));
+    return (int)$s->fetchColumn();
+};
 
-$durumEtiket = [
-        'bekliyor'   => ['Bekliyor',   'label-warning'],
-        'tamamlandi' => ['Tamamlandı', 'label-success'],
-];
+$toplam     = $say();
+$bekleyen   = $say("AND durum != 'tamamlandi'");
+$tamamlanan = $say("AND durum = 'tamamlandi'");
+$geciken    = $say("AND durum != 'tamamlandi' AND son_tarih < ?", [$bugun]);
+
+$s = $db->prepare("SELECT * FROM gorevler WHERE user_id = ? ORDER BY id DESC LIMIT 7");
+$s->execute([$uid]);
+$sonGorevler = $s->fetchAll();
 ?>
 
 <div class="row">
@@ -80,8 +86,10 @@ $durumEtiket = [
                                 <td><?= $g['id'] ?></td>
                                 <td><?= htmlspecialchars($g['baslik']) ?></td>
                                 <td>
-                                    <span class="label <?= $durumEtiket[$g['durum']][1] ?>">
-                                        <?= $durumEtiket[$g['durum']][0] ?>
+                                    <span class="label <?= DURUMLAR[$g['durum']][1] ?>">
+
+                                        <?= DURUMLAR[$g['durum']][0] ?>
+
                                     </span>
                                 </td>
                                 <td><?= $g['son_tarih'] ? htmlspecialchars($g['son_tarih']) : '-' ?></td>

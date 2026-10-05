@@ -1,26 +1,32 @@
 <?php
-if (!isset($db)) {
-    require_once __DIR__ . '/../../app/db.php';
-}
+require_once __DIR__ . '/../../app/auth.php';
+$aktif   = kullanici();
+$adSoyad = $aktif ? $aktif['ad'] . ' ' . $aktif['soyad'] : '';
+$rolYazi = ($aktif['rol'] ?? '') === 'admin' ? 'Yönetici' : 'Kullanıcı';
 
-$gecikenSayi = (int)$db->query(
-        "SELECT COUNT(*) FROM gorevler WHERE durum = 'bekliyor' AND son_tarih < date('now')"
-)->fetchColumn();
-$gecikenListe = $db->query(
-        "SELECT baslik, son_tarih FROM gorevler
-     WHERE durum = 'bekliyor' AND son_tarih < date('now')
-     ORDER BY son_tarih ASC LIMIT 5"
-)->fetchAll();
+$navUid   = (int)($aktif['id'] ?? 0);
+$navBugun = bugun();
+$navUc    = date('Y-m-d', strtotime('+3 days'));
 
-$yaklasanSayi = (int)$db->query(
-        "SELECT COUNT(*) FROM gorevler
-     WHERE durum = 'bekliyor' AND son_tarih BETWEEN date('now') AND date('now', '+3 days')"
-)->fetchColumn();
-$yaklasanListe = $db->query(
+$s = $db->prepare(
         "SELECT baslik, son_tarih FROM gorevler
-     WHERE durum = 'bekliyor' AND son_tarih BETWEEN date('now') AND date('now', '+3 days')
-     ORDER BY son_tarih ASC LIMIT 5"
-)->fetchAll();
+     WHERE user_id = ? AND durum != 'tamamlandi' AND son_tarih < ?
+     ORDER BY son_tarih ASC"
+);
+$s->execute([$navUid, $navBugun]);
+$tumGeciken   = $s->fetchAll();
+$gecikenSayi  = count($tumGeciken);
+$gecikenListe = array_slice($tumGeciken, 0, 5);
+
+$s = $db->prepare(
+        "SELECT baslik, son_tarih FROM gorevler
+     WHERE user_id = ? AND durum != 'tamamlandi' AND son_tarih BETWEEN ? AND ?
+     ORDER BY son_tarih ASC"
+);
+$s->execute([$navUid, $navBugun, $navUc]);
+$tumYaklasan   = $s->fetchAll();
+$yaklasanSayi  = count($tumYaklasan);
+$yaklasanListe = array_slice($tumYaklasan, 0, 5);
 ?>
 <header class="main-header">
     <a href="/" class="logo">
@@ -52,7 +58,7 @@ $yaklasanListe = $db->query(
                             <ul class="menu">
                                 <?php foreach ($gecikenListe as $g): ?>
                                     <li>
-                                        <a href="/gorevler.php?durum=bekliyor">
+                                        <a href="/gorevler.php">
                                             <i class="fa fa-warning text-red"></i>
                                             <?= htmlspecialchars($g['baslik']) ?>
                                             <small class="pull-right"><?= htmlspecialchars($g['son_tarih']) ?></small>
@@ -61,7 +67,7 @@ $yaklasanListe = $db->query(
                                 <?php endforeach; ?>
                             </ul>
                         </li>
-                        <li class="footer"><a href="/gorevler.php?durum=bekliyor">Bekleyen görevleri gör</a></li>
+                        <li class="footer"><a href="/gorevler.php">Görevleri gör</a></li>
                     </ul>
                 </li>
 
@@ -81,7 +87,7 @@ $yaklasanListe = $db->query(
                             <ul class="menu">
                                 <?php foreach ($yaklasanListe as $g): ?>
                                     <li>
-                                        <a href="/gorevler.php?durum=bekliyor">
+                                        <a href="/gorevler.php">
                                             <h3>
                                                 <?= htmlspecialchars($g['baslik']) ?>
                                                 <small class="pull-right"><?= htmlspecialchars($g['son_tarih']) ?></small>
@@ -99,19 +105,22 @@ $yaklasanListe = $db->query(
                 <li class="dropdown user user-menu">
                     <a href="#" class="dropdown-toggle" data-toggle="dropdown">
                         <img src="/assets/img/user2-160x160.jpg" class="user-image" alt="Kullanıcı">
-                        <span class="hidden-xs">Kullanıcı</span>
+                        <span class="hidden-xs"><?= htmlspecialchars($adSoyad) ?></span>
                     </a>
                     <ul class="dropdown-menu">
                         <li class="user-header">
                             <img src="/assets/img/user2-160x160.jpg" class="img-circle" alt="Kullanıcı">
-                            <p>Kullanıcı <small>Görev Listem</small></p>
+                            <p><?= htmlspecialchars($adSoyad) ?> <small><?= $rolYazi ?></small></p>
                         </li>
                         <li class="user-footer">
                             <div class="pull-left">
                                 <a href="#" class="btn btn-default btn-flat">Profil</a>
                             </div>
                             <div class="pull-right">
-                                <a href="#" class="btn btn-default btn-flat">Çıkış</a>
+                                <form method="post" action="/cikis.php" style="margin:0">
+                                    <?= csrf_field() ?>
+                                    <button type="submit" class="btn btn-default btn-flat">Çıkış</button>
+                                </form>
                             </div>
                         </li>
                     </ul>

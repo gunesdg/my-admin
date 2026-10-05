@@ -21,5 +21,27 @@
 <script src="/assets/vendor/jvectormap/jquery-jvectormap-world-mill-en.js"></script>
 <script src="/assets/js/pages/dashboard2.js"></script>
 -->
+<script src="/assets/vendor/sweetalert2/sweetalert2.all.min.js"></script>
+<script src="/assets/js/app.js"></script>
+
+<?php
+require_once __DIR__ . '/../../app/helpers.php';
+$flash = pull_flash();
+?>
+<?php if ($flash): ?>
+    <script>
+        Swal.fire({
+            toast: true,
+            position: 'top-end',
+            icon: <?= js_json($flash['tip']) ?>,
+            title: <?= js_json($flash['mesaj']) ?>,
+            showConfirmButton: false,
+            timer: 3000,
+            timerProgressBar: true
+        });
+    </script>
+<?php endif; ?>
+</body>
+</html>
 </body>
 </html>

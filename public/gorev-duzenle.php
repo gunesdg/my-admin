@@ -1,18 +1,16 @@
 <?php
-session_start();
-ini_set('display_errors', 1);
-error_reporting(E_ALL);
+require __DIR__ . '/../app/auth.php';
+$k = giris_zorunlu();
 
-require __DIR__ . '/../app/db.php';
+$id = (int)get_metin('id');
 
-$id = (int)($_GET['id'] ?? 0);
-
-$stmt = $db->prepare("SELECT * FROM gorevler WHERE id = ?");
-$stmt->execute([$id]);
+// Görev bu kullanıcıya ait değilse hiç bulunamaz (başkasının numarasını yazsa bile)
+$stmt = $db->prepare("SELECT * FROM gorevler WHERE id = ? AND user_id = ?");
+$stmt->execute([$id, $k['id']]);
 $gorev = $stmt->fetch();
 
-// Görev yoksa listeye dön
 if (!$gorev) {
+    flash('error', 'Görev bulunamadı.');
     header('Location: /gorevler.php');
     exit;
 }
@@ -24,36 +22,37 @@ $durum    = $gorev['durum'];
 $sonTarih = $gorev['son_tarih'] ?? '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $baslik   = trim($_POST['baslik'] ?? '');
-    $oncelik  = $_POST['oncelik'] ?? '';
-    $durum    = $_POST['durum'] ?? '';
-    $sonTarih = $_POST['son_tarih'] ?? '';
+    $baslik   = post_metin('baslik');
+    $oncelik  = post_metin('oncelik');
+    $durum    = post_metin('durum');
+    $sonTarih = post_metin('son_tarih');
 
+    if (!csrf_kontrol()) {
+        $hatalar[] = 'Oturum süresi doldu, sayfayı yenileyip tekrar dene.';
+    }
     if ($baslik === '') {
         $hatalar[] = 'Görev başlığı boş olamaz.';
-    } elseif (strlen($baslik) > 300) {
-        $hatalar[] = 'Görev başlığı çok uzun.';
+    } elseif (metin_uzunluk($baslik) > 150) {
+        $hatalar[] = 'Görev başlığı en fazla 150 karakter olabilir.';
     }
-
-    if (!in_array($oncelik, ['yuksek', 'orta', 'dusuk'], true)) {
+    if (!isset(ONCELIKLER[$oncelik])) {
         $hatalar[] = 'Geçersiz öncelik seçildi.';
     }
-
-    if (!in_array($durum, ['bekliyor', 'tamamlandi'], true)) {
+    if (!isset(DURUMLAR[$durum])) {
         $hatalar[] = 'Geçersiz durum seçildi.';
     }
-
-    if ($sonTarih !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $sonTarih)) {
+    if ($sonTarih !== '' && !tarih_gecerli($sonTarih)) {
         $hatalar[] = 'Son tarih geçerli bir tarih olmalı.';
     }
 
     if (!$hatalar) {
         $guncelle = $db->prepare(
-            "UPDATE gorevler SET baslik = ?, oncelik = ?, durum = ?, son_tarih = ? WHERE id = ?"
+                "UPDATE gorevler SET baslik = ?, oncelik = ?, durum = ?, son_tarih = ?
+             WHERE id = ? AND user_id = ?"
         );
-        $guncelle->execute([$baslik, $oncelik, $durum, $sonTarih !== '' ? $sonTarih : null, $id]);
+        $guncelle->execute([$baslik, $oncelik, $durum, $sonTarih !== '' ? $sonTarih : null, $id, $k['id']]);
 
-        $_SESSION['mesaj'] = 'Görev güncellendi.';
+        flash('success', 'Görev güncellendi.');
         header('Location: /gorevler.php');
         exit;
     }
@@ -86,6 +85,7 @@ require __DIR__ . '/../views/layout/sidebar.php';
                         </div>
 
                         <form method="post" action="/gorev-duzenle.php?id=<?= $id ?>">
+                            <?= csrf_field() ?>
                             <div class="box-body">
                                 <div class="form-group">
                                     <label for="baslik">Başlık</label>
@@ -96,17 +96,18 @@ require __DIR__ . '/../views/layout/sidebar.php';
                                 <div class="form-group">
                                     <label for="oncelik">Öncelik</label>
                                     <select class="form-control" id="oncelik" name="oncelik">
-                                        <option value="yuksek" <?= $oncelik === 'yuksek' ? 'selected' : '' ?>>Yüksek</option>
-                                        <option value="orta"   <?= $oncelik === 'orta'   ? 'selected' : '' ?>>Orta</option>
-                                        <option value="dusuk"  <?= $oncelik === 'dusuk'  ? 'selected' : '' ?>>Düşük</option>
+                                        <?php foreach (ONCELIKLER as $anahtar => $o): ?>
+                                            <option value="<?= $anahtar ?>" <?= $oncelik === $anahtar ? 'selected' : '' ?>><?= $o[0] ?></option>
+                                        <?php endforeach; ?>
                                     </select>
                                 </div>
 
                                 <div class="form-group">
                                     <label for="durum">Durum</label>
                                     <select class="form-control" id="durum" name="durum">
-                                        <option value="bekliyor"   <?= $durum === 'bekliyor'   ? 'selected' : '' ?>>Bekliyor</option>
-                                        <option value="tamamlandi" <?= $durum === 'tamamlandi' ? 'selected' : '' ?>>Tamamlandı</option>
+                                        <?php foreach (DURUMLAR as $anahtar => $d): ?>
+                                            <option value="<?= $anahtar ?>" <?= $durum === $anahtar ? 'selected' : '' ?>><?= $d[0] ?></option>
+                                        <?php endforeach; ?>
                                     </select>
                                 </div>
 

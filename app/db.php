@@ -3,3 +3,6 @@
 $db = new PDO('sqlite:' . __DIR__ . '/../database/gorevler.sqlite');
 $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $db->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+$db->exec('PRAGMA foreign_keys = ON');
+
+require_once __DIR__ . '/helpers.php';
