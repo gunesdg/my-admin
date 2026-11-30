@@ -7,7 +7,7 @@
 ---
 
 <a name="english"></a>
-## 🇬🇧 English
+## EN English
 
 ### About the Project
 
